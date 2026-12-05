@@ -144,7 +144,9 @@ struct LaunchAtLoginToggle: View {
     @State private var error: String?
 
     var body: some View {
-        Toggle(isOn: Binding(get: { enabled }, set: setEnabled)) {
+        // A closure, not `set: setEnabled`: passing the method directly crashes the
+        // Swift 6.3 compiler (GitHub's runner) when building for Intel.
+        Toggle(isOn: Binding(get: { enabled }, set: { setEnabled($0) })) {
             Text("Open at login")
             if let error { Text(error).foregroundStyle(.red) }
         }
