@@ -1,0 +1,30 @@
+# Generate the Xcode project with `make project` (XcodeGen). The .xcodeproj is
+# gitignored: edit this file instead of Xcode's project settings.
+name: ReviewQueue
+options:
+  bundleIdPrefix: com.reviewqueue
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  ReviewCore:
+    path: Core
+targets:
+  ReviewQueue:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: ReviewCore
+    info:
+      path: App/Info.plist
+      properties:
+        LSUIElement: true  # menu bar only, no Dock icon
+        CFBundleDisplayName: ReviewQueue
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.reviewqueue.app
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_IDENTITY: "-"  # ad-hoc signing; fine for local use
+        CODE_SIGN_STYLE: Manual
