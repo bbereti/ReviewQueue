@@ -20,11 +20,12 @@ targets:
       properties:
         LSUIElement: true  # menu bar only, no Dock icon
         CFBundleDisplayName: ReviewQueue
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: "1"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.reviewqueue.app
+        MARKETING_VERSION: "0.1.0"  # release builds override it from the git tag
         SWIFT_VERSION: "6.0"
         CODE_SIGN_IDENTITY: "-"  # ad-hoc signing; fine for local use
         CODE_SIGN_STYLE: Manual

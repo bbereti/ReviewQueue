@@ -1,0 +1,30 @@
+# Push a tag like v0.2.0 to build the app and publish it as a GitHub Release.
+# The README's download button points at the latest release's ReviewQueue.zip.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run core tests
+        run: make test
+
+      - name: Build and zip the app
+        run: make release VERSION="${GITHUB_REF_NAME#v}"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/ReviewQueue.zip --title "ReviewQueue $GITHUB_REF_NAME" --generate-notes

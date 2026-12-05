@@ -7,6 +7,14 @@ waiting on you. You forget, then someone pings you on Slack. ReviewQueue puts a 
 bar, lists what's waiting and for how long, and nudges you before it goes stale.
 
 <p align="center">
+  <a href="https://github.com/bbereti/ReviewQueue/releases/latest/download/ReviewQueue.zip">
+    <img src="https://img.shields.io/badge/Download_for_macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS">
+  </a>
+  <br>
+  <sub>macOS 15 or later · Apple silicon and Intel · <a href="#install">install steps</a></sub>
+</p>
+
+<p align="center">
   <img src="docs/dropdown.png" width="400" alt="The dropdown, listing review requests by section">
 </p>
 
@@ -29,7 +37,24 @@ bar, lists what's waiting and for how long, and nudges you before it goes stale.
   <img src="docs/settings-notifications.png" width="420" alt="Notification settings">
 </p>
 
-## Getting started
+## Install
+
+1. Click **Download for macOS** above, unzip, and drag **ReviewQueue** into your Applications folder.
+2. Open it. macOS will block it the first time, because the app isn't signed with an Apple
+   developer certificate yet. Go to **System Settings › Privacy & Security**, scroll down to
+   *"ReviewQueue" was blocked*, click **Open Anyway**, and confirm. You only do this once.
+
+   Prefer the terminal? This does the same:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/ReviewQueue.app
+   ```
+
+3. The welcome screen walks you through connecting GitHub and turning on notifications.
+
+New versions don't install themselves yet: download again and replace the app.
+
+## Building from source
 
 Requires macOS 15+, Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
@@ -53,6 +78,15 @@ or in Settings › Account. A pasted token is checked before it's saved, and it'
 
 The app only reads from GitHub. It checks every 90 seconds with a single GraphQL query.
 
+### Releasing a new version
+
+Push a version tag. GitHub Actions runs the tests, builds a universal app, and publishes it as a
+release, and the download button always points at the latest one.
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
 ## How it's built
 
 ```
@@ -60,6 +94,7 @@ Core/        Swift package: GitHub GraphQL query, parsing, badge/notification/sn
              No UI. Tested with `swift test`.
 App/         SwiftUI app: menu bar dropdown, Settings, onboarding, notifications, Keychain.
 project.yml  XcodeGen spec. The .xcodeproj is generated and gitignored, so edit this instead.
+.github/     Release workflow: tag → tests → universal build → GitHub Release.
 ```
 
 A few decisions that aren't obvious from the code alone:
