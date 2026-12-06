@@ -1,3 +1,4 @@
+import ReviewCore
 import ServiceManagement
 import SwiftUI
 
@@ -160,5 +161,136 @@ struct LaunchAtLoginToggle: View {
             self.error = error.localizedDescription
         }
         enabled = SMAppService.mainApp.status == .enabled
+    }
+}
+
+// MARK: Reviewing with Claude (onboarding and Settings › Review)
+
+/// Where reviews run, and what's missing for that choice.
+struct ReviewRunnerPicker: View {
+    @Bindable var store: ReviewStore
+    /// Re-checks what's installed after you install something.
+    @State private var checks = 0
+
+    var body: some View {
+        Picker("Run reviews in", selection: $store.reviewRunner) {
+            ForEach(ReviewRunner.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        status.id(checks)
+    }
+
+    @ViewBuilder private var status: some View {
+        switch store.reviewRunner {
+        case .app:
+            if ClaudeApp.isInstalled {
+                ready("Each review opens as a new session in the Claude app.")
+            } else {
+                missing("The Claude app isn't installed.", link: "Download", "https://claude.ai/download")
+            }
+        case .cli:
+            if let path = ClaudeCLI.executable?.path {
+                CLISignInStatus(path: (path as NSString).abbreviatingWithTildeInPath, ready: ready)
+            } else {
+                missing("The claude command isn't installed.", link: "Install Claude Code",
+                        "https://docs.anthropic.com/en/docs/claude-code")
+            }
+        case .off:
+            Text("No ✦ button on pull requests. You can turn this on later in Settings › Review.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func ready(_ text: String) -> some View {
+        Label(text, systemImage: "checkmark.circle.fill")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .symbolRenderingMode(.multicolor)
+    }
+
+    private func missing(_ text: String, link title: String, _ url: String) -> some View {
+        HStack {
+            Label(text, systemImage: "exclamationmark.circle.fill")
+                .font(.callout)
+                .foregroundStyle(.orange)
+            Spacer()
+            Link(title, destination: URL(string: url)!)
+            Button("Check Again") { checks += 1 }
+        }
+    }
+}
+
+/// The CLI has its own login, so it can be installed and still not able to run a review.
+private struct CLISignInStatus<Ready: View>: View {
+    let path: String
+    let ready: (String) -> Ready
+    @State private var signedIn: Bool?
+    @State private var checks = 0
+
+    var body: some View {
+        Group {
+            switch signedIn {
+            case true?:
+                ready("Runs in the background with \(path). Opening a review resumes it in Terminal.")
+            case false?:
+                HStack {
+                    Label("Claude Code isn't signed in.", systemImage: "exclamationmark.circle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Sign In…") { ClaudeCLI.signIn() }
+                    Button("Check Again") { checks += 1 }
+                }
+            case nil:
+                Label("Checking Claude Code's sign-in…", systemImage: "ellipsis.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task(id: checks) { signedIn = await ClaudeCLI.isSignedIn() ?? true }
+    }
+}
+
+/// The first message of a review session.
+struct ReviewPromptField: View {
+    @Bindable var store: ReviewStore
+
+    var body: some View {
+        TextField("First message", text: $store.reviewTemplate, prompt: Text(ReviewPrompt.defaultTemplate), axis: .vertical)
+            .lineLimit(1...4)
+    }
+}
+
+/// How many GitHub clones the review button can find in your folders.
+struct ClonesFound: View {
+    let roots: [String]
+    @State private var count: Int?
+
+    var body: some View {
+        Group {
+            switch count {
+            case nil: Text("Looking for clones…")
+            case 0: Text("No GitHub clones found here yet.").foregroundStyle(.orange)
+            case 1: Text("Found 1 GitHub clone.")
+            case let count?: Text("Found \(count) GitHub clones.")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .task(id: roots) { count = await LocalRepos.clones(in: roots).count }
+    }
+}
+
+enum CloneFolders {
+    /// Asks for a folder and adds it to where reviews look for your clones.
+    @MainActor static func add(to store: ReviewStore) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let path = (url.path as NSString).abbreviatingWithTildeInPath
+        if !store.reviewRoots.contains(path) { store.reviewRoots.append(path) }
     }
 }

@@ -39,6 +39,16 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: "\(kind)-\(request.id)", content: content, trigger: nil))
     }
 
+    /// A plain notification that opens `url` when clicked.
+    func post(id: String, title: String, body: String, url: URL) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = ["url": url.absoluteString]
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {

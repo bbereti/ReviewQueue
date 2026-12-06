@@ -14,10 +14,12 @@ public enum GitHubError: LocalizedError, Equatable {
     }
 }
 
-/// One fetch: who you are and what's waiting for you.
+/// One fetch: who you are, what's waiting for you, and what you've reviewed that's still open.
 public struct ReviewSnapshot: Sendable {
     public let login: String
     public let requests: [ReviewRequest]
+    /// Kept apart from `requests` so they never reach the badge or notifications.
+    public let reviewed: [ReviewRequest]
 }
 
 public struct GitHubClient: Sendable {
@@ -53,16 +55,18 @@ public enum GitHubAPI {
     static let variables = [
         "direct": "is:open is:pr archived:false user-review-requested:@me",
         "all": "is:open is:pr archived:false review-requested:@me",
+        "reviewed": "is:open is:pr archived:false reviewed-by:@me -author:@me",
     ]
 
     static let query = """
-    query($direct: String!, $all: String!) {
+    query($direct: String!, $all: String!, $reviewed: String!) {
       viewer { login }
       direct: search(query: $direct, type: ISSUE, first: 50) { nodes { ...PR } }
       all: search(query: $all, type: ISSUE, first: 50) { nodes { ...PR } }
+      reviewed: search(query: $reviewed, type: ISSUE, first: 50) { nodes { ...PR ...Reviewed } }
     }
     fragment PR on PullRequest {
-      id number title url isDraft additions deletions mergeable reviewDecision
+      id number title url isDraft additions deletions mergeable reviewDecision headRefOid
       author { login }
       repository { nameWithOwner }
       reviewRequests(first: 20) {
@@ -73,6 +77,10 @@ public enum GitHubAPI {
         nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } ... on Team { slug } } } }
       }
     }
+    fragment Reviewed on PullRequest {
+      latestReviews(first: 50) { nodes { author { login } state submittedAt commit { oid } } }
+      recentCommits: commits(last: 50) { nodes { commit { oid } } }
+    }
     """
 
     /// Decodes a GraphQL response; requests come oldest first.
@@ -82,7 +90,46 @@ public enum GitHubAPI {
         let response = try decoder.decode(Response.self, from: data)
         if let error = response.errors?.first { throw GitHubError.graphQL(error.message) }
         guard let payload = response.data else { throw GitHubError.graphQL("Empty response from GitHub.") }
-        return ReviewSnapshot(login: payload.viewer.login, requests: requests(from: payload))
+        let requests = requests(from: payload)
+        return ReviewSnapshot(login: payload.viewer.login, requests: requests,
+                              reviewed: reviewed(from: payload, excluding: Set(requests.map(\.id))))
+    }
+
+    /// PRs you reviewed that aren't waiting on you again (a re-request puts them back in
+    /// `requests`). Ones with new commits since your review come first, then oldest review first.
+    static func reviewed(from payload: Payload, excluding requested: Set<String>) -> [ReviewRequest] {
+        let login = payload.viewer.login
+        return (payload.reviewed?.prs ?? []).compactMap { pr -> ReviewRequest? in
+            guard !requested.contains(pr.id),
+                  let mine = pr.latestReviews?.items.first(where: { $0.author?.login == login }) else { return nil }
+
+            // The PR's commits, oldest first; the ones after the reviewed commit are new.
+            let commits = pr.recentCommits?.items.map(\.commit.oid) ?? []
+            let newCommits: Int? = if mine.commit?.oid == pr.headRefOid {
+                0
+            } else if let reviewed = mine.commit?.oid, let index = commits.lastIndex(of: reviewed) {
+                commits.count - 1 - index
+            } else {
+                nil
+            }
+            let review = ReviewRequest.MyReview(
+                verdict: verdict(mine.state), submittedAt: mine.submittedAt, newCommits: newCommits)
+            return makeRequest(pr, kind: .reviewed(review), requestedAt: nil)
+        }
+        .sorted { a, b in
+            let (ra, rb) = (a.myReview!, b.myReview!)
+            if ra.hasChanges != rb.hasChanges { return ra.hasChanges }
+            return (ra.submittedAt ?? .distantPast) < (rb.submittedAt ?? .distantPast)
+        }
+    }
+
+    private static func verdict(_ state: String) -> ReviewRequest.MyReview.Verdict {
+        switch state {
+        case "APPROVED": .approved
+        case "CHANGES_REQUESTED": .changesRequested
+        case "DISMISSED": .dismissed
+        default: .commented
+        }
     }
 
     static func requests(from payload: Payload) -> [ReviewRequest] {
@@ -112,24 +159,30 @@ public enum GitHubAPI {
                 .compactMap(\.createdAt)
                 .max()
 
-            return ReviewRequest(
-                id: pr.id,
-                number: pr.number,
-                title: pr.title,
-                url: pr.url,
-                repository: pr.repository.nameWithOwner,
-                author: pr.author?.login ?? "ghost",
-                isDraft: pr.isDraft,
-                additions: pr.additions,
-                deletions: pr.deletions,
-                ci: ciStatus(pr.commits.items.first?.commit.statusCheckRollup?.state),
-                hasConflicts: pr.mergeable == "CONFLICTING",
-                decision: decision(pr.reviewDecision),
-                kind: isDirect ? .direct : .team(requestedTeams.compactMap(\.name)),
-                requestedAt: requestedAt
-            )
+            return makeRequest(pr, kind: isDirect ? .direct : .team(requestedTeams.compactMap(\.name)),
+                               requestedAt: requestedAt)
         }
         .sorted { ($0.requestedAt ?? .distantFuture) < ($1.requestedAt ?? .distantFuture) }
+    }
+
+    private static func makeRequest(_ pr: PullRequest, kind: ReviewRequest.Kind, requestedAt: Date?) -> ReviewRequest {
+        ReviewRequest(
+            id: pr.id,
+            number: pr.number,
+            title: pr.title,
+            url: pr.url,
+            repository: pr.repository.nameWithOwner,
+            author: pr.author?.login ?? "ghost",
+            isDraft: pr.isDraft,
+            additions: pr.additions,
+            deletions: pr.deletions,
+            ci: ciStatus(pr.commits.items.first?.commit.statusCheckRollup?.state),
+            hasConflicts: pr.mergeable == "CONFLICTING",
+            decision: decision(pr.reviewDecision),
+            kind: kind,
+            requestedAt: requestedAt,
+            headSHA: pr.headRefOid
+        )
     }
 
     private static func decision(_ value: String?) -> ReviewRequest.Decision {
@@ -164,6 +217,7 @@ extension GitHubAPI {
         let viewer: Viewer
         let direct: Search
         let all: Search
+        let reviewed: Search?
     }
 
     struct Viewer: Decodable { let login: String }
@@ -188,11 +242,28 @@ extension GitHubAPI {
         let deletions: Int
         let mergeable: String
         let reviewDecision: String?
+        let headRefOid: String
         let author: Author?  // null when the author's account was deleted
         let repository: Repository
         let reviewRequests: Connection<RequestNode>
         let commits: Connection<CommitNode>
         let timelineItems: Connection<RequestedEvent>
+        // Only in the `reviewed` search (the Reviewed fragment).
+        let latestReviews: Connection<ReviewNode>?
+        let recentCommits: Connection<CommitRef>?
+    }
+
+    struct ReviewNode: Decodable {
+        struct Commit: Decodable { let oid: String }
+        let author: Author?
+        let state: String
+        let submittedAt: Date?
+        let commit: Commit?
+    }
+
+    struct CommitRef: Decodable {
+        struct Commit: Decodable { let oid: String }
+        let commit: Commit
     }
 
     struct Author: Decodable { let login: String }

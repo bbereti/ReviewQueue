@@ -16,7 +16,8 @@ public struct AttentionState: Equatable, Sendable {
     /// Nil until the first fetch, so launching doesn't announce every open request as new.
     public var knownIDs: Set<String>?
     public var remindedKeys: Set<String>
-    /// When each snooze ends, keyed by `Attention.key(for:)`.
+    /// When each snooze ends, keyed by `Attention.key(for:)`, or by `foreverKey(for:)` for team
+    /// requests snoozed forever. Forever is `Date.distantFuture`.
     public var snoozes: [String: Date]
 
     public init(knownIDs: Set<String>? = nil, remindedKeys: Set<String> = [], snoozes: [String: Date] = [:]) {
@@ -33,31 +34,28 @@ public enum Nudge: Equatable, Sendable {
 }
 
 public enum SnoozeOption: String, CaseIterable, Identifiable, Sendable {
-    case threeHours, tomorrow, monday
+    case oneHour, tomorrow, forever
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .threeHours: "For 3 hours"
-        case .tomorrow: "Until tomorrow 9:00"
-        case .monday: "Until Monday 9:00"
+        case .oneHour: "For 1 hour"
+        case .tomorrow: "Until tomorrow"
+        case .forever: "Forever"
         }
     }
 
+    /// Tomorrow means the start of the next workday, 9:00, not 24 hours from now.
     public func endDate(from now: Date, calendar: Calendar = .current) -> Date {
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
         switch self {
-        case .threeHours:
-            return now.addingTimeInterval(3 * 3600)
+        case .oneHour:
+            return now.addingTimeInterval(3600)
         case .tomorrow:
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
             return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow)!
-        case .monday:
-            // Searching from the end of today means "Monday" is never today, even early on a Monday.
-            return calendar.nextDate(
-                after: tomorrow.addingTimeInterval(-1),
-                matching: DateComponents(hour: 9, minute: 0, weekday: 2),
-                matchingPolicy: .nextTime)!
+        case .forever:
+            return .distantFuture
         }
     }
 }
@@ -70,8 +68,24 @@ public enum Attention {
         "\(request.id)@\(request.requestedAt?.timeIntervalSince1970 ?? 0)"
     }
 
+    /// A team request snoozed forever stays hidden when the team is re-requested: it's someone
+    /// else's review. It comes back only if you're asked directly, which this key ignores.
+    public static func foreverKey(for request: ReviewRequest) -> String {
+        "\(request.id)@forever"
+    }
+
+    /// Where to store a snooze of `request`.
+    public static func snoozeKey(for request: ReviewRequest, _ option: SnoozeOption) -> String {
+        option == .forever && !request.isDirect ? foreverKey(for: request) : key(for: request)
+    }
+
+    /// When the request's snooze ends (`distantFuture` for forever), or nil if it isn't snoozed.
+    public static func snoozeEnd(for request: ReviewRequest, in state: AttentionState) -> Date? {
+        state.snoozes[key(for: request)] ?? (request.isDirect ? nil : state.snoozes[foreverKey(for: request)])
+    }
+
     public static func isSnoozed(_ request: ReviewRequest, in state: AttentionState) -> Bool {
-        state.snoozes[key(for: request)] != nil
+        snoozeEnd(for: request, in: state) != nil
     }
 
     /// Whether a request counts in the badge and can notify. Drafts aren't ready for review yet.
@@ -114,8 +128,9 @@ public enum Attention {
             }
         }
 
-        // Forget requests that are gone or were re-requested (their key changed).
-        let live = Set(requests.map(key(for:)))
+        // Forget requests that are gone or were re-requested (their key changed), and forever
+        // snoozes of PRs that are gone or now ask you directly.
+        let live = Set(requests.map(key(for:)) + requests.filter { !$0.isDirect }.map(foreverKey(for:)))
         state.remindedKeys.formIntersection(live)
         state.snoozes = state.snoozes.filter { live.contains($0.key) }
         return nudges

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shown on first launch (see `defaultLaunchBehavior` in the app), and from Settings › General.
 struct OnboardingView: View {
-    enum Step: Int, CaseIterable { case welcome, connect, preferences }
+    enum Step: Int, CaseIterable { case welcome, connect, review, preferences }
 
     let store: ReviewStore
     @State private var step: Step
@@ -64,6 +64,35 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .task { if store.login == nil { await store.refresh() } }
+        case .review:
+            VStack(spacing: 4) {
+                heading(
+                    "Review with Claude",
+                    "Hover a pull request and click ✦: Claude Code reviews it in its own checkout, and the score shows up in the list.")
+                Form {
+                    Section {
+                        ReviewRunnerPicker(store: store)
+                    }
+                    if store.reviewRunner != .off {
+                        Section {
+                            ReviewPromptField(store: store)
+                            LabeledContent("Your clones") {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    HStack {
+                                        Text(store.reviewRoots.joined(separator: ", "))
+                                        Button("Add…") { CloneFolders.add(to: store) }
+                                    }
+                                    ClonesFound(roots: store.reviewRoots)
+                                }
+                            }
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollDisabled(true)
+                .fixedSize(horizontal: false, vertical: true)
+                .animation(.snappy, value: store.reviewRunner)
+            }
         case .preferences:
             VStack(spacing: 4) {
                 heading(

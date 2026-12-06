@@ -6,6 +6,8 @@ import UserNotifications
 @MainActor @Observable
 final class ReviewStore {
     private(set) var requests: [ReviewRequest] = []
+    /// Open PRs you've reviewed and aren't asked to again. Shown, but never counted or notified.
+    private(set) var reviewed: [ReviewRequest] = []
     /// The GitHub account of the last successful fetch.
     private(set) var login: String?
     private(set) var lastUpdated: Date?
@@ -33,6 +35,31 @@ final class ReviewStore {
         didSet { defaults.set(notifySnoozeEnded, forKey: "notifySnoozeEnded") }
     }
 
+    // MARK: Local reviews (ReviewRun.swift)
+
+    /// Keyed by PR id.
+    var reviewRuns: [String: ReviewRun] {
+        didSet { if !isDemo { defaults.set(try? JSONEncoder().encode(reviewRuns), forKey: "reviewRuns") } }
+    }
+    var reviewRunner: ReviewRunner {
+        didSet { defaults.set(reviewRunner.rawValue, forKey: "reviewRunner") }
+    }
+    /// The first message of a review session; see `ReviewPrompt.render` for the placeholders.
+    var reviewTemplate: String {
+        didSet { defaults.set(reviewTemplate, forKey: "reviewTemplate") }
+    }
+    /// Folders to look for your checkouts in, two levels deep.
+    var reviewRoots: [String] {
+        didSet { defaults.set(reviewRoots, forKey: "reviewRoots") }
+    }
+    /// Full review threads to start per PR; ⌃-click on Clawd picks another number once.
+    var reviewsPerPR: Int {
+        didSet { defaults.set(reviewsPerPR, forKey: "reviewsPerPR") }
+    }
+    var notifyReviewFinished: Bool {
+        didSet { defaults.set(notifyReviewFinished, forKey: "notifyReviewFinished") }
+    }
+
     var settings: AttentionSettings {
         AttentionSettings(
             includeTeamRequests: includeTeamRequests,
@@ -48,8 +75,9 @@ final class ReviewStore {
     private var active: [ReviewRequest] { requests.filter { !Attention.isSnoozed($0, in: attention) } }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
-    @ObservationIgnored private let isDemo: Bool
-    @ObservationIgnored private var notifier: Notifier?
+    @ObservationIgnored let isDemo: Bool
+    @ObservationIgnored private(set) var notifier: Notifier?
+    @ObservationIgnored var isTrackingReviews = false
     @ObservationIgnored private var refreshAgain = false
     private let pollInterval: Duration = .seconds(90)
 
@@ -62,35 +90,56 @@ final class ReviewStore {
         attention = AttentionState(
             remindedKeys: Set(defaults.stringArray(forKey: "remindedKeys") ?? []),
             snoozes: defaults.dictionary(forKey: "snoozes") as? [String: Date] ?? [:])
+        var runs = defaults.data(forKey: "reviewRuns").flatMap { try? JSONDecoder().decode([String: ReviewRun].self, from: $0) } ?? [:]
+        for (id, run) in runs where run.phase == .preparing {  // the app quit mid-checkout
+            runs[id]?.preparing = false
+            runs[id]?.error = "Interrupted."
+        }
+        reviewRuns = runs
+        reviewRunner = defaults.string(forKey: "reviewRunner").flatMap(ReviewRunner.init(rawValue:))
+            ?? (demo ? .app : .suggested)
+        reviewTemplate = defaults.string(forKey: "reviewTemplate") ?? ReviewPrompt.defaultTemplate
+        reviewRoots = defaults.stringArray(forKey: "reviewRoots") ?? ["~/Code"]
+        notifyReviewFinished = defaults.object(forKey: "notifyReviewFinished") as? Bool ?? true
+        reviewsPerPR = defaults.object(forKey: "reviewsPerPR") as? Int ?? 1
 
         if demo {
             requests = DemoData.requests
+            reviewed = DemoData.reviewed
             attention = DemoData.attention(for: requests)
+            reviewRuns = DemoData.reviewRuns
             login = "you"
             lastUpdated = .now
             tokenSource = .githubCLI
         } else {
             notifier = Notifier { [weak self] key, option in self?.snooze(key: key, option) }
             Task { await pollForever() }
+            Task { await trackReviews() }  // reviews still running when the app quit
         }
     }
 
     // MARK: Snoozing
 
     func snoozeEnd(for request: ReviewRequest) -> Date? {
-        attention.snoozes[Attention.key(for: request)]
+        Attention.snoozeEnd(for: request, in: attention)
     }
 
     func snooze(_ request: ReviewRequest, _ option: SnoozeOption) {
-        snooze(key: Attention.key(for: request), option)
+        attention.snoozes[Attention.snoozeKey(for: request, option)] = option.endDate(from: .now)
     }
 
+    /// From a notification's snooze button, which only knows the request's key.
     func snooze(key: String, _ option: SnoozeOption) {
-        attention.snoozes[key] = option.endDate(from: .now)
+        if let request = requests.first(where: { Attention.key(for: $0) == key }) {
+            snooze(request, option)
+        } else {
+            attention.snoozes[key] = option.endDate(from: .now)
+        }
     }
 
     func unsnooze(_ request: ReviewRequest) {
         attention.snoozes[Attention.key(for: request)] = nil
+        attention.snoozes[Attention.foreverKey(for: request)] = nil
     }
 
     // MARK: GitHub
@@ -109,6 +158,7 @@ final class ReviewStore {
             await fetchOnce()
         } while refreshAgain
         evaluate()
+        cleanUpReviews()
     }
 
     /// Checks a pasted token before saving it, so a typo doesn't replace a working login.
@@ -136,6 +186,7 @@ final class ReviewStore {
         tokenSource = source
         guard let token else {
             requests = []
+            reviewed = []
             login = nil
             errorMessage = "Not connected to GitHub. Open Settings to connect."
             return
@@ -143,6 +194,7 @@ final class ReviewStore {
         do {
             let snapshot = try await GitHubClient(token: token).fetchReviewRequests()
             requests = snapshot.requests
+            reviewed = snapshot.reviewed
             login = snapshot.login
             lastUpdated = .now
             errorMessage = nil
