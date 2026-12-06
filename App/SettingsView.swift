@@ -102,7 +102,7 @@ struct ReviewSettings: View {
                 } header: {
                     Text("First message of the review")
                 } footer: {
-                    Text("{url}, {number}, {repo} and {title} are filled in from the PR. Name a skill in it, like the default does. Slash commands only work with the CLI.")
+                    Text("{url}, {number}, {repo} and {title} are filled in from the PR. Name a skill in it, like the default does. Slash commands only work in background reviews.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

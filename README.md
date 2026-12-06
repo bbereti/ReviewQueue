@@ -38,9 +38,9 @@ bar, lists what's waiting and for how long, and nudges you before it goes stale.
   hidden even when the team is re-requested, and comes back only if you're asked personally. Snoozed PRs leave the badge, sit in a *Snoozed* section, and notify you
   when they're back. If the author re-requests your review, the snooze ends.
 - **Review with Claude, in one click.** Hover a row and click Clawd (or right-click ›
-  *Review with Claude*): a new Claude Code session starts in the Claude app with your review
-  prompt (`{url} BOUNCER` by default). The row shows Clawd digging while it reviews, then the verdict's
-  score with a LGTM / OK / NG Clawd, colored by band. Click the score to jump to the session. New commits on the PR mark the score *outdated*.
+  *Review with Claude*): a Claude Code review starts in the background with your review
+  prompt (`{url} BOUNCER` by default), and nothing takes your focus. The row shows Clawd digging while it reviews, then the verdict's
+  score with a LGTM / OK / NG Clawd, colored by band. Click the score to open the session in Claude. New commits on the PR mark the score *outdated*.
 - **Several full reviews at once, for more confidence.** Set how many reviews each PR gets (1–3) in
   Settings › Review, or ⌃-click Clawd to pick for one PR. Each is a full, independent session in its own
   checkout. The badge shows the lowest score (`74 ×3`) and marks it `≠` when the reviews disagree by more
@@ -97,18 +97,23 @@ The app only reads from GitHub. It checks every 90 seconds with a single GraphQL
 
 Pick where reviews run during onboarding or in Settings › Review:
 
-- **Claude app** ([download](https://claude.ai/download)). Each review opens as a new Code session in
-  the app. Clicking the score jumps to it.
+- **Claude app** ([download](https://claude.ai/download)). Reviews run in the background with the
+  `claude` command, so they start right away without opening anything. When one is done, clicking the
+  score opens it in the app: the first time, the app imports the session (it doesn't list sessions the
+  command ran by itself), and from then on it's a session like any other. While a review runs, right-click
+  › *Stop Review* stops it. Without a signed-in `claude` command, each review opens in the app as a draft
+  you send yourself.
 - **Claude Code CLI** (the `claude` command). Reviews run headless in the background (`claude -p`).
   Clicking the score opens the session in Terminal with `claude --resume`. The CLI has its own login,
   separate from the app's; Settings shows whether it's signed in and can open `claude auth login` for you.
+  Both the app option and this one need it for background reviews.
 - **Off** hides the review button.
 
 You also set:
 
 - **The first message** of the session. `{url}`, `{number}`, `{repo}` and `{title}` are filled in.
-  The default triggers a skill named *bouncer*; name any skill you like. Slash commands only work with
-  the CLI: the app's links don't accept a first message starting with `/`.
+  The default triggers a skill named *bouncer*; name any skill you like. Slash commands only work in
+  background reviews: the app's links don't accept a first message starting with `/`.
 - **Where your clones are.** It looks two levels deep (`~/Code` by default) for a clone whose
   `origin` is the PR's repository, and tells you how many it found.
 
@@ -118,10 +123,11 @@ never run tests in the same folder. Git runs one job at a time per clone, so rev
 repository can start together.
 Re-running moves it to the newest commit. Worktrees are removed a few days after the PR leaves your list.
 
-The PR's code isn't yours, so CLI reviews load only your user settings (`--setting-sources user
+The PR's code isn't yours, so background reviews load only your user settings (`--setting-sources user
 --strict-mcp-config`): hooks or MCP servers added in the PR's `.claude/` folder don't run. They use
-auto mode, so the review can run `gh`, `git` and the tests while risky actions are blocked. The Claude
-app asks whether you trust each new folder before it does anything there.
+auto mode, so the review can run `gh`, `git` and the tests while risky actions are blocked. Running in
+the background also skips the Claude app's *Trust this workspace?* question for every new review folder;
+you may still get it once when you continue a review in the app.
 
 The score is read from the session's transcript: the last `Verdict: NN/100` the assistant wrote.
 Finding sessions and transcripts reads Claude's local files, which aren't a public API and may change.

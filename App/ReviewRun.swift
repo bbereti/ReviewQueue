@@ -26,6 +26,12 @@ struct ReviewRun: Codable, Equatable {
 
     /// Nil for reviews saved before the CLI option existed: those ran in the app.
     var runner: ReviewRunner?
+    /// An app review the claude command ran in the background. The app's links can only
+    /// prefill a message, so when the command is signed in it does the work, and the app
+    /// imports the session when you open it.
+    var headless: Bool?
+    /// Followed through the claude command's process and transcript, not the app's records.
+    var runsInCLI: Bool { runner == .cli || headless == true }
     /// The commit that was reviewed. A newer head on the PR makes the review outdated.
     var headSHA: String
     var number: Int
@@ -92,9 +98,10 @@ extension ReviewStore {
             run.repoPath = repo.path
             run.startedAt = .now
             let prompt = ReviewPrompt.render(reviewTemplate, for: request)
+            if runner == .app, claude != nil, await ClaudeCLI.isSignedIn() == true { run.headless = true }
             for worktree in worktrees {
                 var thread = ReviewRun.Thread(worktree: worktree.path)
-                if runner == .cli, let claude {
+                if run.runsInCLI, let claude {
                     let sessionID = UUID().uuidString.lowercased()
                     thread.pid = try ClaudeCLI.start(claude, in: worktree, prompt: prompt, sessionID: sessionID)
                     thread.sessionID = sessionID
@@ -121,7 +128,11 @@ extension ReviewStore {
             return
         }
         let thread = run.threads[index]
-        if run.runner == .cli {
+        if run.headless == true {
+            // Opening it mid-review would have the app and the background run writing one conversation.
+            guard thread.phase != .running, let session = thread.sessionID else { return }
+            Task { await ClaudeApp.openCLISession(session) }
+        } else if run.runner == .cli {
             if let session = thread.sessionID {
                 ClaudeCLI.open(sessionID: session, in: URL(fileURLWithPath: thread.worktree))
             }
@@ -155,7 +166,7 @@ extension ReviewStore {
     }
 
     private func check(_ thread: ReviewRun.Thread, of run: ReviewRun) async -> ReviewRun.Thread {
-        if run.runner == .cli { return await checkCLI(thread) }
+        if run.runsInCLI { return await checkCLI(thread) }
         var thread = thread
         // The link opens the session a moment after we ask, so allow some clock slack.
         guard let session = await ClaudeApp.session(
@@ -210,10 +221,24 @@ extension ReviewStore {
         default: "\(scores.joined(separator: " / ")) (\(run.threads.count) reviews)"
         }
         let session = run.headlineThread.flatMap { run.threads[$0].sessionID }
-        let link = run.runner == .cli ? request.url
-            : session.flatMap { URL(string: "claude://code/continue?session=\($0)") } ?? request.url
+        let link = switch (run.runner, run.headless) {
+        case (.cli, _): request.url
+        case (_, true?): session.flatMap(ClaudeApp.importLink) ?? request.url
+        default: session.flatMap { URL(string: "claude://code/continue?session=\($0)") } ?? request.url
+        }
         notifier?.post(id: "review-\(id)", title: "Review \(verdict) · \(request.repository)#\(request.number)",
                        body: request.title, url: link)
+    }
+
+    /// Stops a review running in the background.
+    func stopReview(_ request: ReviewRequest) {
+        guard var run = reviewRuns[request.id], run.runsInCLI else { return }
+        for index in run.threads.indices where run.threads[index].phase == .running {
+            run.threads[index].pid.map(ClaudeCLI.stop)
+            run.threads[index].phase = .stopped
+            run.threads[index].pid = nil
+        }
+        reviewRuns[request.id] = run
     }
 
     /// Forgets reviews of PRs that left the list days ago (reviewed, merged or closed)

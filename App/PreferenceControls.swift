@@ -199,14 +199,23 @@ struct ReviewRunnerPicker: View {
     @ViewBuilder private var status: some View {
         switch store.reviewRunner {
         case .app:
-            if ClaudeApp.isInstalled {
-                ready("Each review opens as a new session in the Claude app.")
-            } else {
+            if !ClaudeApp.isInstalled {
                 missing("The Claude app isn't installed.", link: "Download", "https://claude.ai/download")
+            } else if let path = ClaudeCLI.executable?.path {
+                CLISignInStatus(
+                    path: (path as NSString).abbreviatingWithTildeInPath, ready: ready,
+                    signedIn: { "Reviews run in the background with \($0). Click one when it's done to open it in the app." },
+                    signedOut: "Sign in to the claude command so reviews run in the background. Until then, each opens as a draft you send.")
+            } else {
+                missing("Each review opens as a draft you send. Install Claude Code to run them in the background.",
+                        link: "Install Claude Code", "https://docs.anthropic.com/en/docs/claude-code")
             }
         case .cli:
             if let path = ClaudeCLI.executable?.path {
-                CLISignInStatus(path: (path as NSString).abbreviatingWithTildeInPath, ready: ready)
+                CLISignInStatus(
+                    path: (path as NSString).abbreviatingWithTildeInPath, ready: ready,
+                    signedIn: { "Runs in the background with \($0). Opening a review resumes it in Terminal." },
+                    signedOut: "Claude Code isn't signed in.")
             } else {
                 missing("The claude command isn't installed.", link: "Install Claude Code",
                         "https://docs.anthropic.com/en/docs/claude-code")
@@ -241,17 +250,19 @@ struct ReviewRunnerPicker: View {
 private struct CLISignInStatus<Ready: View>: View {
     let path: String
     let ready: (String) -> Ready
-    @State private var signedIn: Bool?
+    let signedIn: (String) -> String
+    let signedOut: String
+    @State private var isSignedIn: Bool?
     @State private var checks = 0
 
     var body: some View {
         Group {
-            switch signedIn {
+            switch isSignedIn {
             case true?:
-                ready("Runs in the background with \(path). Opening a review resumes it in Terminal.")
+                ready(signedIn(path))
             case false?:
                 HStack {
-                    Label("Claude Code isn't signed in.", systemImage: "exclamationmark.circle.fill")
+                    Label(signedOut, systemImage: "exclamationmark.circle.fill")
                         .font(.callout)
                         .foregroundStyle(.orange)
                     Spacer()
@@ -264,7 +275,7 @@ private struct CLISignInStatus<Ready: View>: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task(id: checks) { signedIn = await ClaudeCLI.isSignedIn() ?? true }
+        .task(id: checks) { isSignedIn = await ClaudeCLI.isSignedIn() ?? true }
     }
 }
 

@@ -315,14 +315,21 @@ struct RequestRow: View {
         }
         Divider()
         if let run, !run.threads.isEmpty {
+            // A background review opens once it's done; see `openReview`.
+            let background = run.headless == true
             if run.threads.count == 1 {
                 Button("Open Review in Claude") { store.openReview(request) }
+                    .disabled(background && run.phase == .running)
             } else {
                 Menu("Open Review in Claude") {
                     ForEach(run.threads.indices, id: \.self) { index in
                         Button(threadTitle(index, in: run)) { store.openReview(request, thread: index) }
+                            .disabled(background && run.threads[index].phase == .running)
                     }
                 }
+            }
+            if run.runsInCLI && run.phase == .running {
+                Button("Stop Review") { store.stopReview(request) }
             }
         }
         if store.reviewRunner != .off {
@@ -548,7 +555,10 @@ private struct ReviewBadge: View {
     private var help: String {
         switch run.phase {
         case .preparing: return "Checking out the PR…"
-        case .running: return "Claude is reviewing. Click to watch."
+        case .running:
+            return run.headless == true
+                ? "Claude is reviewing in the background. Click when it's done to open it in Claude."
+                : "Claude is reviewing. Click to watch."
         case .stopped: return "You stopped this review. Click to run it again, or right-click to open it."
         case .failed: return "\(run.failure ?? "Something went wrong.") Click to try again."
         case .done:

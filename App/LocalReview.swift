@@ -226,6 +226,32 @@ enum ClaudeApp {
         NSWorkspace.shared.open(url)
     }
 
+    /// Opens a session the claude command ran. The app doesn't list those by itself: the
+    /// first time, its resume link imports the session (as "local_<id>"); after that it's a
+    /// session like any other, so it's opened directly.
+    @MainActor static func openCLISession(_ sessionID: String) async {
+        let imported = await hasSession(localID: "local_\(sessionID)")
+        let link = imported ? "claude://code/continue?session=local_\(sessionID)"
+            : "claude://resume?session=\(sessionID)"
+        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+    }
+
+    static func importLink(for sessionID: String) -> URL? {
+        URL(string: "claude://resume?session=\(sessionID)")
+    }
+
+    private static func hasSession(localID: String) async -> Bool {
+        await Task.detached {
+            let root = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/Claude/claude-code-sessions")
+            guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return false }
+            while let file = files.nextObject() as? URL {
+                if file.lastPathComponent == "\(localID).json" { return true }
+            }
+            return false
+        }.value
+    }
+
     /// The newest session working in `folder` that started after `date`, or, once its
     /// id is known, that session.
     static func session(in folder: URL, startedAfter date: Date, id: String? = nil) async -> Session? {
@@ -363,6 +389,10 @@ enum ClaudeCLI {
 
     static func isRunning(_ pid: Int32) -> Bool {
         kill(pid, 0) == 0
+    }
+
+    static func stop(_ pid: Int32) {
+        kill(pid, SIGTERM)
     }
 
     /// Why a run stopped without a review, in words.
