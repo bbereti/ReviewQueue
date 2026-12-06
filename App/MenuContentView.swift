@@ -93,6 +93,7 @@ struct MenuContentView: View {
                     section("From your teams", store.team, key: "showTeam")
                     section("Reviewed by you", store.reviewed, key: "showReviewed")
                     section("Snoozed", store.snoozed, key: "showSnoozed", expandedByDefault: false)
+                    section("Waiting over \(store.hideAfterDays) days", store.stale, key: "showStale", expandedByDefault: false)
                 }
                 .padding(.vertical, 4)
                 // Rows slide in and out when a refresh or a snooze changes the list.
@@ -231,7 +232,7 @@ struct RequestRow: View {
 
     /// No review of the PR's current commit yet (or it failed), so clicking starts one.
     private var startsFresh: Bool {
-        run.map { $0.phase == .failed || $0.isOutdated(for: request) } ?? true
+        run.map { [.failed, .stopped].contains($0.phase) || $0.isOutdated(for: request) } ?? true
     }
 
     @ViewBuilder private var startMenu: some View {
@@ -249,6 +250,7 @@ struct RequestRow: View {
         let state = switch thread.phase {
         case .running: "reviewing"
         case .failed: "failed"
+        case .stopped: "stopped"
         case .done: thread.score.map(String.init) ?? "done"
         }
         return "Review \(index + 1) · \(state)"
@@ -332,7 +334,8 @@ struct RequestRow: View {
             .monospacedDigit()
             if let run {
                 ReviewBadge(run: run, outdated: run.isOutdated(for: request), replay: hovering) {
-                    run.phase == .failed ? startReview(count: max(run.threads.count, 1)) : store.openReview(request)
+                    [.failed, .stopped].contains(run.phase)
+                        ? startReview(count: max(run.threads.count, 1)) : store.openReview(request)
                 }
                 .transition(.scale.combined(with: .opacity))
             }
@@ -482,6 +485,9 @@ private struct ReviewBadge: View {
                     }
                     // Short, so the badge fits next to the other tags; the tooltip says what it means.
                     if outdated { Image(systemName: "clock.arrow.circlepath") }
+                case .stopped:
+                    Sprite(name: .stopped, size: 16)
+                    Text("Stopped")
                 case .failed:
                     Image(systemName: "xmark.circle.fill")
                     Text("Review failed")
@@ -511,7 +517,7 @@ private struct ReviewBadge: View {
     /// The bouncer skill's bands: 90+ merge, 75+ small follow-ups, 50+ not yet, below that no.
     private var color: Color {
         switch run.phase {
-        case .preparing, .running: .secondary
+        case .preparing, .running, .stopped: .secondary
         case .failed: .ghFailure
         case .done:
             if outdated { .secondary } else {
@@ -530,6 +536,7 @@ private struct ReviewBadge: View {
         switch run.phase {
         case .preparing: return "Checking out the PR…"
         case .running: return "Claude is reviewing. Click to watch."
+        case .stopped: return "You stopped this review. Click to run it again, or right-click to open it."
         case .failed: return "\(run.failure ?? "Something went wrong.") Click to try again."
         case .done:
             var lines: [String] = []

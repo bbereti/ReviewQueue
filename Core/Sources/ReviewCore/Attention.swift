@@ -4,10 +4,13 @@ public struct AttentionSettings: Sendable {
     public var includeTeamRequests: Bool
     /// Nil turns reminders off.
     public var remindAfter: TimeInterval?
+    /// Requests waiting longer than this are set aside: no badge, no notifications. Nil never.
+    public var hideAfter: TimeInterval?
 
-    public init(includeTeamRequests: Bool, remindAfter: TimeInterval?) {
+    public init(includeTeamRequests: Bool, remindAfter: TimeInterval?, hideAfter: TimeInterval? = nil) {
         self.includeTeamRequests = includeTeamRequests
         self.remindAfter = remindAfter
+        self.hideAfter = hideAfter
     }
 }
 
@@ -88,11 +91,21 @@ public enum Attention {
         snoozeEnd(for: request, in: state) != nil
     }
 
+    /// Waiting so long that nobody is going to review it (often abandoned PRs). A re-request
+    /// restarts the wait, so it comes back when someone asks again.
+    public static func isStale(_ request: ReviewRequest, settings: AttentionSettings, now: Date) -> Bool {
+        guard let hideAfter = settings.hideAfter, request.requestedAt != nil else { return false }
+        return waited(request, now) > hideAfter
+    }
+
     /// Whether a request counts in the badge and can notify. Drafts aren't ready for review yet.
-    public static func needsAttention(_ request: ReviewRequest, settings: AttentionSettings, state: AttentionState) -> Bool {
+    public static func needsAttention(
+        _ request: ReviewRequest, settings: AttentionSettings, state: AttentionState, now: Date = .now
+    ) -> Bool {
         !request.isDraft
             && (request.isDirect || settings.includeTeamRequests)
             && !isSnoozed(request, in: state)
+            && !isStale(request, settings: settings, now: now)
     }
 
     /// Run after every fetch: ends snoozes that are due, then decides what to notify about.
@@ -106,14 +119,15 @@ public enum Attention {
             guard let end = state.snoozes[key], end <= now else { continue }
             state.snoozes[key] = nil
             // Always nudge, even for team requests: you snoozed it, so you care about it.
-            nudges.append(.snoozeEnded(request))
+            // Unless it went stale meanwhile: then it's set aside like the others.
+            if !isStale(request, settings: settings, now: now) { nudges.append(.snoozeEnded(request)) }
             // "It's back" stands in for a reminder that's already due, so you don't get both.
             if let remindAfter = settings.remindAfter, waited(request, now) >= remindAfter {
                 state.remindedKeys.insert(key)
             }
         }
 
-        let attention = requests.filter { needsAttention($0, settings: settings, state: state) }
+        let attention = requests.filter { needsAttention($0, settings: settings, state: state, now: now) }
 
         if let knownIDs = state.knownIDs {
             nudges += attention.filter { !knownIDs.contains($0.id) }.map(Nudge.newRequest)

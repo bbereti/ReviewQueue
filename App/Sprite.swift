@@ -6,6 +6,7 @@ import SwiftUI
 struct Sprite: View {
     enum Name: String {
         case clawd, working = "clawd-working", lgtm = "clawd-lgtm", ok = "clawd-ok", ng = "clawd-ng"
+        case stopped = "clawd-stopped"
     }
 
     enum Playback { case loop, once }

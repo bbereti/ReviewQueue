@@ -30,6 +30,9 @@ bar, lists what's waiting and for how long, and nudges you before it goes stale.
 - **Reviewed by you:** open PRs you've already reviewed (and nobody re-requested), with your verdict
   and whether the author pushed since: *3 new commits* or *No changes*. Handy for checking whether your
   requested changes got done. These never count in the badge or notify you.
+- **Old requests set aside:** requests waiting more than 20 days (configurable, or never) leave the
+  badge and notifications and move to a folded section at the bottom. Usually those are abandoned PRs
+  nobody will review. A re-request brings one back.
 - **Snooze per PR:** for 1 hour, until tomorrow (9:00) or forever, from the row (hover or right-click)
   or straight from a notification. *Forever* is for team requests that aren't yours to review: it stays
   hidden even when the team is re-requested, and comes back only if you're asked personally. Snoozed PRs leave the badge, sit in a *Snoozed* section, and notify you

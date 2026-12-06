@@ -38,6 +38,22 @@ public enum Verdict {
         }
         return latest
     }
+
+    /// True when the last message is Claude Code's "[Request interrupted by user]" marker:
+    /// the review was stopped. A stopped first turn never counts as completed in the app.
+    public static func wasStopped(transcript data: Data) -> Bool {
+        var stopped = false
+        for line in data.split(separator: UInt8(ascii: "\n")) {
+            guard let event = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  let type = event["type"] as? String, type == "user" || type == "assistant",
+                  let message = event["message"] as? [String: Any] else { continue }
+            let texts: [String] = if let text = message["content"] as? String { [text] } else {
+                (message["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
+            }
+            stopped = type == "user" && texts.contains { $0.hasPrefix("[Request interrupted by user") }
+        }
+        return stopped
+    }
 }
 
 public enum GitRemote {

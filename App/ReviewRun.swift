@@ -4,10 +4,11 @@ import ReviewCore
 /// The local review of one PR: one or more full, independent review threads, each in its own
 /// worktree and Claude session. Several reviews agreeing is what makes a verdict trustworthy.
 struct ReviewRun: Codable, Equatable {
-    enum Phase { case preparing, running, done, failed }
+    enum Phase { case preparing, running, done, stopped, failed }
 
     struct Thread: Codable, Equatable {
-        enum Phase: String, Codable { case running, done, failed }
+        /// `stopped`: you stopped it in Claude. Not an error, so it isn't shown as one.
+        enum Phase: String, Codable { case running, done, stopped, failed }
 
         var phase: Phase = .running
         var worktree: String
@@ -41,7 +42,8 @@ struct ReviewRun: Codable, Equatable {
     var phase: Phase {
         if preparing { return .preparing }
         if threads.contains(where: { $0.phase == .running }) { return .running }
-        return threads.contains(where: { $0.phase == .done }) ? .done : .failed
+        if threads.contains(where: { $0.phase == .done }) { return .done }
+        return threads.contains(where: { $0.phase == .stopped }) ? .stopped : .failed
     }
 
     var scores: [Int] { threads.compactMap(\.score) }
@@ -145,6 +147,7 @@ extension ReviewStore {
                 }
                 guard updated != run, reviewRuns[id] == run else { continue }  // skip if re-run meanwhile
                 reviewRuns[id] = updated
+                // No notification for a review you stopped yourself.
                 if updated.phase == .done || updated.phase == .failed { notifyReviewDone(id: id, run: updated) }
             }
             try? await Task.sleep(for: .seconds(4))
@@ -170,6 +173,8 @@ extension ReviewStore {
         thread.score = await ClaudeApp.latestScore(of: session) ?? thread.score
         if thread.score != nil || (session.completedTurns > 0 && !session.turnOpen) {
             thread.phase = .done
+        } else if await Transcripts.wasStopped(sessionIDs: session.cliSessionIDs) {
+            thread.phase = .stopped
         }
         return thread
     }

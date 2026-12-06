@@ -25,6 +25,10 @@ enum DemoData {
                 repository: "acme/web", author: "renovate", additions: 30, deletions: 30, ci: .pending,
                 decision: .approved, kind: .team(["Frontend"]), requestedAt: ago(26), headSHA: "c3"),
             ReviewRequest(
+                id: "9", number: 12, title: "Experimental GraphQL gateway", url: url("acme/api/pull/12"),
+                repository: "acme/api", author: "frank", additions: 2400, deletions: 310, ci: .failure, hasConflicts: true,
+                kind: .team(["Backend"]), requestedAt: ago(24 * 45)),
+            ReviewRequest(
                 id: "4", number: 77, title: "WIP: new onboarding flow", url: url("acme/mobile/pull/77"),
                 repository: "acme/mobile", author: "carol", isDraft: true, additions: 900, deletions: 15,
                 kind: .team(["Mobile", "Design"]), requestedAt: ago(0.3)),
@@ -71,6 +75,8 @@ enum DemoData {
             "2": run("b2", 91, [88, nil, nil]),
             "3": run("old", 1204, [94]),
             "7": run("e5", 88, [45, 78, 80]),
+            "4": ReviewRun(headSHA: "c3", number: 77, startedAt: .now, preparing: false,
+                           threads: [ReviewRun.Thread(phase: .stopped, worktree: "")]),
         ]
     }
 

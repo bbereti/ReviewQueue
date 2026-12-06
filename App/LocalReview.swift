@@ -102,7 +102,8 @@ enum Worktrees {
     static func prepare(repo: URL, request: ReviewRequest, count: Int) async throws -> [URL] {
         try await perClone.run(repo.path) {
             let ref = "refs/reviewqueue/pr-\(request.number)"
-            try await git(["fetch", "--quiet", "origin", "+pull/\(request.number)/head:\(ref)"], in: repo)
+            try await git(["fetch", "--quiet", "origin", "+pull/\(request.number)/head:\(ref)"], in: repo,
+                          token: await TokenProvider.resolve().token)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             var worktrees: [URL] = []
             for thread in 1...count {
@@ -138,7 +139,7 @@ enum Worktrees {
     private static let perClone = SerialQueues()
 
     @discardableResult
-    private static func git(_ arguments: [String], in folder: URL) async throws -> String {
+    private static func git(_ arguments: [String], in folder: URL, token: String? = nil) async throws -> String {
         try await Task.detached {
             let process = Process()
             let output = Pipe()
@@ -148,6 +149,18 @@ enum Worktrees {
             process.currentDirectoryURL = folder
             var environment = ProcessInfo.processInfo.environment
             environment["GIT_TERMINAL_PROMPT"] = "0"  // fail instead of hanging on a credentials prompt
+            if let token {
+                // Fetch with the app's GitHub token instead of the keychain: /usr/bin/git's credential
+                // helper isn't the one that saved your github.com login, so macOS would ask for your
+                // keychain password on every review. Passed through the environment, not argv, so it
+                // doesn't show up in `ps`. SSH remotes ignore it.
+                let basic = Data("x-access-token:\(token)".utf8).base64EncodedString()
+                environment["GIT_CONFIG_COUNT"] = "2"
+                environment["GIT_CONFIG_KEY_0"] = "credential.helper"
+                environment["GIT_CONFIG_VALUE_0"] = ""
+                environment["GIT_CONFIG_KEY_1"] = "http.https://github.com/.extraheader"
+                environment["GIT_CONFIG_VALUE_1"] = "Authorization: Basic \(basic)"
+            }
             process.environment = environment
             process.standardOutput = output
             process.standardError = errors
@@ -261,6 +274,14 @@ enum Transcripts {
         let folders = (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
         return folders.lazy.map { $0.appendingPathComponent("\(sessionID).jsonl") }
             .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static func wasStopped(sessionIDs: [String]) async -> Bool {
+        await Task.detached {
+            sessionIDs.contains { id in
+                find(id).flatMap { try? Data(contentsOf: $0) }.map(Verdict.wasStopped(transcript:)) ?? false
+            }
+        }.value
     }
 
     /// The latest verdict score in the first of these sessions that has one.

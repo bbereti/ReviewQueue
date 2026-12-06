@@ -28,6 +28,7 @@ struct GeneralSettings: View {
         Form {
             LaunchAtLoginToggle()
             TeamRequestsToggle(store: store)
+            HideOldRequestsPicker(store: store)
             LabeledContent("Welcome screen") {
                 Button("Show Again") { openWindow(id: "onboarding") }
             }

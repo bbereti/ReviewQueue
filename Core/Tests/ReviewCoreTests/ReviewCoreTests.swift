@@ -200,6 +200,20 @@ import Testing
         #expect(!Attention.isSnoozed(again, in: state))
     }
 
+    @Test func requestsWaitingTooLongAreSetAsideUntilReRequested() {
+        let hiding = AttentionSettings(includeTeamRequests: false, remindAfter: 48 * 3600, hideAfter: 20 * 24 * 3600)
+        let ancient = request("old", waitingHours: 21 * 24)
+        var state = AttentionState(knownIDs: [])
+
+        #expect(Attention.isStale(ancient, settings: hiding, now: now))
+        #expect(!Attention.needsAttention(ancient, settings: hiding, state: state, now: now))
+        #expect(Attention.evaluate([ancient], state: &state, settings: hiding, now: now).isEmpty)  // not new, no reminder
+
+        let reRequested = request("old", waitingHours: 0)
+        #expect(Attention.needsAttention(reRequested, settings: hiding, state: state, now: now))
+        #expect(!Attention.isStale(ancient, settings: settings, now: now))  // hideAfter nil: never
+    }
+
     @Test func teamRequestsOnlyCountWhenEnabled() {
         let team = request("t", waitingHours: 1, kind: .team(["Platform"]))
         #expect(!Attention.needsAttention(team, settings: settings, state: AttentionState()))
@@ -235,6 +249,15 @@ import Testing
 }
 
 @Suite struct LocalReviewTests {
+    @Test func aStoppedSessionEndsWithTheInterruptMarker() {
+        let assistant = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Reading the diff"}]}}"#
+        let stop = #"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#
+        let resumed = #"{"type":"user","message":{"content":"keep going"}}"#
+        #expect(Verdict.wasStopped(transcript: Data([assistant, stop].joined(separator: "\n").utf8)))
+        #expect(!Verdict.wasStopped(transcript: Data([assistant, stop, resumed].joined(separator: "\n").utf8)))
+        #expect(!Verdict.wasStopped(transcript: Data(assistant.utf8)))
+    }
+
     let request = ReviewRequest(
         id: "1", number: 482, title: "Fix billing", url: URL(string: "https://github.com/acme/api/pull/482")!,
         repository: "acme/api", author: "alice", kind: .direct, requestedAt: nil)

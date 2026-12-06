@@ -24,6 +24,11 @@ final class ReviewStore {
     var includeTeamRequests: Bool {
         didSet { defaults.set(includeTeamRequests, forKey: "includeTeamRequests") }
     }
+    /// Requests waiting longer than this many days move to a folded section and stop counting.
+    /// 0 never hides. 20 by default: some requests are so old that nobody will ever review them.
+    var hideAfterDays: Int {
+        didSet { defaults.set(hideAfterDays, forKey: "hideAfterDays") }
+    }
     /// 0 turns reminders off.
     var reminderHours: Int {
         didSet { defaults.set(reminderHours, forKey: "reminderHours") }
@@ -63,16 +68,27 @@ final class ReviewStore {
     var settings: AttentionSettings {
         AttentionSettings(
             includeTeamRequests: includeTeamRequests,
-            remindAfter: reminderHours > 0 ? TimeInterval(reminderHours * 3600) : nil)
+            remindAfter: reminderHours > 0 ? TimeInterval(reminderHours * 3600) : nil,
+            hideAfter: hideAfterDays > 0 ? TimeInterval(hideAfterDays * 24 * 3600) : nil)
     }
 
     var direct: [ReviewRequest] { active.filter(\.isDirect) }
     var team: [ReviewRequest] { active.filter { !$0.isDirect } }
     var snoozed: [ReviewRequest] { requests.filter { Attention.isSnoozed($0, in: attention) } }
+    /// Waiting longer than `hideAfterDays`, and not snoozed.
+    var stale: [ReviewRequest] {
+        let settings = settings
+        return requests.filter { !Attention.isSnoozed($0, in: attention) && Attention.isStale($0, settings: settings, now: .now) }
+    }
     var badgeCount: Int {
         requests.filter { Attention.needsAttention($0, settings: settings, state: attention) }.count
     }
-    private var active: [ReviewRequest] { requests.filter { !Attention.isSnoozed($0, in: attention) } }
+    private var active: [ReviewRequest] {
+        let settings = settings
+        return requests.filter {
+            !Attention.isSnoozed($0, in: attention) && !Attention.isStale($0, settings: settings, now: .now)
+        }
+    }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored let isDemo: Bool
@@ -85,6 +101,7 @@ final class ReviewStore {
         isDemo = demo
         includeTeamRequests = defaults.bool(forKey: "includeTeamRequests")
         reminderHours = defaults.object(forKey: "reminderHours") as? Int ?? 48
+        hideAfterDays = defaults.object(forKey: "hideAfterDays") as? Int ?? 20
         notifyNewRequests = defaults.object(forKey: "notifyNewRequests") as? Bool ?? true
         notifySnoozeEnded = defaults.object(forKey: "notifySnoozeEnded") as? Bool ?? true
         attention = AttentionState(

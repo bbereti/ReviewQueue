@@ -129,6 +129,22 @@ struct ReminderPicker: View {
     }
 }
 
+/// Old requests nobody will review leave the badge and go to a folded section.
+struct HideOldRequestsPicker: View {
+    @Bindable var store: ReviewStore
+
+    var body: some View {
+        Picker(selection: $store.hideAfterDays) {
+            ForEach([7, 14, 20, 30, 60], id: \.self) { Text("After \($0) days").tag($0) }
+            Divider()
+            Text("Never").tag(0)
+        } label: {
+            Text("Set old requests aside")
+            Text("They leave the badge and move to a folded section at the bottom. A re-request brings one back.")
+        }
+    }
+}
+
 struct TeamRequestsToggle: View {
     @Bindable var store: ReviewStore
 
