@@ -68,7 +68,7 @@ struct OnboardingView: View {
             VStack(spacing: 4) {
                 heading(
                     "Review with Claude",
-                    "Hover a pull request and click ✦: Claude Code reviews it in its own checkout, and the score shows up in the list.")
+                    "Hover a pull request and click Clawd: Claude Code reviews it in its own checkout, and the score shows up in the list.")
                 Form {
                     Section {
                         ReviewRunnerPicker(store: store)

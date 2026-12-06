@@ -196,7 +196,7 @@ struct ReviewRunnerPicker: View {
                         "https://docs.anthropic.com/en/docs/claude-code")
             }
         case .off:
-            Text("No ✦ button on pull requests. You can turn this on later in Settings › Review.")
+            Text("No Clawd button on pull requests. You can turn this on later in Settings › Review.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
