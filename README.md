@@ -67,7 +67,7 @@ bar, lists what's waiting and for how long, and nudges you before it goes stale.
 
 3. The welcome screen walks you through connecting GitHub and turning on notifications.
 
-New versions don't install themselves yet: download again and replace the app.
+When a new version is out, a dot shows on the ··· menu and **Update to v…** installs it and relaunches.
 
 ## Building from source
 

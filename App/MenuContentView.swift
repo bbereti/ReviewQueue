@@ -38,6 +38,13 @@ struct MenuContentView: View {
             }
             .help(refreshHelp)
             Menu {
+                if let update = store.update {
+                    Button(store.isUpdating ? "Updating…" : "Update to v\(update.version)") {
+                        Task { await store.installUpdate() }
+                    }
+                    .disabled(store.isUpdating)
+                    Divider()
+                }
                 Button("Settings…") {
                     // The dropdown only closes by itself when another app takes focus, and
                     // Settings is our own window, so close it here.
@@ -51,6 +58,12 @@ struct MenuContentView: View {
                     .keyboardShortcut("q")
             } label: {
                 Image(systemName: "ellipsis.circle")
+                    .overlay(alignment: .topTrailing) {
+                        if store.update != nil {
+                            Circle().fill(Color.accentColor).frame(width: 6, height: 6).offset(x: 2, y: -2)
+                        }
+                    }
+                    .help(store.update.map { "Version \($0.version) is available" } ?? "More")
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)

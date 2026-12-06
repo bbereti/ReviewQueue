@@ -304,3 +304,14 @@ import Testing
         #expect(GitRemote.originURL(fromGitConfig: config) == "git@github.com:acme/api.git")
     }
 }
+
+@Suite struct AppVersionTests {
+    @Test func comparesNumberByNumber() {
+        #expect(AppVersion.isNewer("v0.3.0", than: "0.2.0"))
+        #expect(AppVersion.isNewer("0.10.0", than: "0.9.1"))
+        #expect(AppVersion.isNewer("1.0", than: "0.9.9"))
+        #expect(!AppVersion.isNewer("v0.2.0", than: "0.2.0"))
+        #expect(!AppVersion.isNewer("0.2", than: "0.2.0"))
+        #expect(!AppVersion.isNewer("0.1.9", than: "0.2.0"))
+    }
+}

@@ -15,6 +15,10 @@ final class ReviewStore {
     private(set) var isLoading = false
     private(set) var tokenSource: TokenProvider.Source = .missing
     private(set) var notificationStatus: UNAuthorizationStatus = .notDetermined
+    /// A newer release, when there is one (Updater.swift).
+    var update: Updater.Release?
+    var isUpdating = false
+    var lastUpdateCheck: Date?
     private(set) var attention: AttentionState {
         didSet { persistAttention() }
     }
@@ -176,6 +180,7 @@ final class ReviewStore {
         } while refreshAgain
         evaluate()
         cleanUpReviews()
+        await checkForUpdate()
     }
 
     /// Checks a pasted token before saving it, so a typo doesn't replace a working login.
