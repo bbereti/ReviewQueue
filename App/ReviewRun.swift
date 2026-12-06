@@ -81,8 +81,12 @@ extension ReviewStore {
         guard runner != .off else { return }
         let count = min(max(count ?? reviewsPerPR, 1), ReviewRun.maxThreads)
         var run = ReviewRun(runner: runner, headSHA: request.headSHA, number: request.number, startedAt: .now)
+        guard !isDemo else {
+            run.headless = true
+            reviewRuns[request.id] = run
+            return await fakeReview(request, count: count)
+        }
         reviewRuns[request.id] = run
-        guard !isDemo else { return await fakeReview(request, count: count) }
 
         do {
             let claude = ClaudeCLI.executable

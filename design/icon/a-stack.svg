@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B3A5C"/><stop offset="1" stop-color="#121A2E"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="282" y="236" width="460" height="300" rx="46" fill="#FFFFFF" opacity="0.28"/>
+  <rect x="241" y="300" width="542" height="330" rx="50" fill="#FFFFFF" opacity="0.55"/>
+  <g filter="url(#shadow)">
+    <rect x="196" y="374" width="632" height="400" rx="58" fill="#FFFFFF"/>
+  </g>
+  <g fill="none" stroke="#1F883D" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="318" cy="478" r="34"/>
+    <line x1="318" y1="512" x2="318" y2="636"/>
+    <circle cx="318" cy="670" r="34"/>
+    <circle cx="452" cy="670" r="34"/>
+    <path d="M452 636 V530 Q452 478 400 478 H378"/>
+    <path d="M404 448 L374 478 L404 508"/>
+  </g>
+  <rect x="540" y="458" width="228" height="30" rx="15" fill="#D0D7DE"/>
+  <rect x="540" y="520" width="160" height="30" rx="15" fill="#D0D7DE"/>
+  <rect x="540" y="640" width="70" height="30" rx="15" fill="#2DA44E"/>
+  <rect x="626" y="640" width="54" height="30" rx="15" fill="#E5534B"/>
+</svg>

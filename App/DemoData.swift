@@ -66,7 +66,7 @@ enum DemoData {
     /// and three still running.
     static var reviewRuns: [String: ReviewRun] {
         func run(_ head: String, _ number: Int, _ scores: [Int?]) -> ReviewRun {
-            ReviewRun(headSHA: head, number: number, startedAt: .now, preparing: false, threads: scores.map {
+            ReviewRun(headless: true, headSHA: head, number: number, startedAt: .now, preparing: false, threads: scores.map {
                 ReviewRun.Thread(phase: $0 == nil ? .running : .done, worktree: "", score: $0)
             })
         }

@@ -221,7 +221,8 @@ struct RequestRow: View {
 
     private var hoverButtons: some View {
         HStack(spacing: 2) {
-            if store.reviewRunner != .off || run != nil { reviewButton }
+            // Nothing to start or open while a review runs; the badge shows what's happening.
+            if (store.reviewRunner != .off || run != nil) && !isReviewing { reviewButton }
             // PRs you already reviewed aren't in the badge, so there's nothing to snooze.
             if request.myReview == nil { snoozeControl }
         }
@@ -242,6 +243,8 @@ struct RequestRow: View {
         .help(start ? "Review with Claude. ⌃-click to pick how many." : "Open the review in Claude. ⌃-click to start again.")
         .contextMenu { startMenu }
     }
+
+    private var isReviewing: Bool { [.preparing, .running].contains(run?.phase) }
 
     /// No review of the PR's current commit yet (or it failed), so clicking starts one.
     private var startsFresh: Bool {
@@ -477,8 +480,23 @@ private struct ReviewBadge: View {
     let replay: Bool
     let action: () -> Void
 
+    /// Preparing, or reviewing in the background, there's nothing to click yet: the session
+    /// can be opened once the review is done.
+    private var isStatusOnly: Bool {
+        run.phase == .preparing || (run.phase == .running && run.headless == true)
+    }
+
     var body: some View {
-        Button(action: action) {
+        if isStatusOnly {
+            label
+        } else {
+            Button(action: action) { label }
+                .buttonStyle(.plain)
+                .help(help)
+        }
+    }
+
+    private var label: some View {
             HStack(spacing: 3) {
                 switch run.phase {
                 case .preparing:
@@ -519,9 +537,6 @@ private struct ReviewBadge: View {
             .padding(.trailing, 6)
             .foregroundStyle(color)
             .background(color.opacity(0.15), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(help)
     }
 
     /// LGTM for 90+, OK for 75–89, NG below. A review without a score gets plain Clawd.
@@ -555,10 +570,7 @@ private struct ReviewBadge: View {
     private var help: String {
         switch run.phase {
         case .preparing: return "Checking out the PR…"
-        case .running:
-            return run.headless == true
-                ? "Claude is reviewing in the background. Click when it's done to open it in Claude."
-                : "Claude is reviewing. Click to watch."
+        case .running: return "Claude is reviewing. Click to watch."
         case .stopped: return "You stopped this review. Click to run it again, or right-click to open it."
         case .failed: return "\(run.failure ?? "Something went wrong.") Click to try again."
         case .done:

@@ -25,6 +25,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.reviewqueue.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon  # from design/icon/b-queue.svg; see make-appicon.swift
         MARKETING_VERSION: "0.1.0"  # release builds override it from the git tag
         SWIFT_VERSION: "6.0"
         CODE_SIGN_IDENTITY: "-"  # ad-hoc signing; fine for local use

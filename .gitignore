@@ -5,3 +5,6 @@ build/
 xcuserdata/
 DerivedData/
 .swiftpm/
+
+# Throwaway icon renders
+design/icon/png/
