@@ -175,3 +175,7 @@ A few decisions that aren't obvious from the code alone:
 PR and CI icons are [GitHub Octicons](https://github.com/primer/octicons) (MIT), in `App/Assets.xcassets`.
 The Clawd pixel sprites in `App/Sprites` are fan art of Anthropic's Claude Code mascot. They weren't
 made for this project, and ReviewQueue isn't affiliated with Anthropic.
+
+## License
+
+[MIT](LICENSE). Octicons are © GitHub, Inc., also under the MIT license.
